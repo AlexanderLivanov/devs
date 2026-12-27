@@ -122,7 +122,10 @@ const AppSidebar = ({
                             </a>
                         </SidebarMenuItem>
                     </SidebarMenu>
-                    <StudioSwitcher studios={studios} />
+                    <StudioSwitcher
+                        studios={studios}
+                        currentStudioId={currentStudioId}
+                    />
                 </SidebarHeader>
 
                 <SidebarContent className="gap-0 px-0 overflow-y-auto">

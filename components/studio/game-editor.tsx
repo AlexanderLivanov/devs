@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { GenreMultiSelect } from "@/components/studio/genre-multi-select";
 import { PlatformSelect } from "@/components/studio/platform-select";
+import { calculateGameQuality } from "@/lib/game-quality";
 
 const AGE_RATINGS = ["0+", "6+", "12+", "16+", "18+"];
 const STATUSES = [
@@ -52,6 +53,7 @@ type GameInput = {
     announce_tbd: number;
     developer: number;
     publisher: number;
+    moderation_status?: string | null;
 };
 
 type StudioInput = { id: number; name: string; tiker: string };
@@ -90,6 +92,9 @@ export default function GameEditor({
     const [saving, setSaving] = useState(false);
     const [savedAt, setSavedAt] = useState<Date | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [deleting, setDeleting] = useState(false);
+    const [submitting, setSubmitting] = useState(false);
+    const [moderationStatus, setModerationStatus] = useState(game.moderation_status ?? "draft");
 
     const initialGenres = game.genre ? game.genre.split(",").map(s => s.trim()).filter(Boolean) : [];
     const initialPlatforms = game.platforms ? game.platforms.split(",").map(s => s.trim().toLowerCase()).filter(Boolean) : [];
@@ -120,6 +125,23 @@ export default function GameEditor({
         announce_tbd: Boolean(game.announce_tbd),
     });
 
+    const quality = calculateGameQuality({
+        name: form.name,
+        genre: form.genres.join(", "),
+        platforms: form.platforms,
+        short_description: form.short_description,
+        description: form.description,
+        age_rating: form.age_rating,
+        languages: form.languages,
+        screenshots: form.screenshots,
+        trailer_url: form.trailer_url,
+        features: form.features,
+        requirements: form.requirements,
+        path_to_cover: form.path_to_cover,
+        banner_url: form.banner_url,
+        icon_url: form.icon_url,
+    });
+
     const [activeTab, setActiveTab] = useState<"about" | "feed" | "forum" | "reviews">("about");
 
     const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => {
@@ -127,6 +149,16 @@ export default function GameEditor({
     };
 
     const save = async () => {
+        if (uploadingScreenshots) {
+            setError("Дождитесь окончания загрузки скриншотов");
+            return false;
+        }
+
+        if (form.screenshots.length < 3 || form.screenshots.length > 10) {
+            setError("Для игры необходимо от 3 до 10 скриншотов");
+            return false;
+        }
+
         setSaving(true);
         setError(null);
         try {
@@ -161,25 +193,99 @@ export default function GameEditor({
                 body: JSON.stringify(payload),
             });
             const json = await res.json();
-            if (!res.ok) { setError(json.error ?? "Не удалось сохранить"); return; }
+            if (!res.ok) { setError(json.error ?? "Не удалось сохранить"); return false; }
+            setModerationStatus(json.game?.moderation_status ?? "draft");
             setSavedAt(new Date());
+            return true;
         } catch (e: any) {
             setError(e?.message ?? "Сетевая ошибка");
+            return false;
         } finally {
             setSaving(false);
         }
     };
 
-    const uploadImage = async (file: File, target: "path_to_cover" | "banner_url" | "icon_url" | "screenshot") => {
+    const submitForModeration = async () => {
+        if (submitting || saving || deleting || uploadingScreenshots) return;
+
+        if (!quality.canSubmit) {
+            setError("Сначала заполните обязательные поля и наберите минимум 75 GQI");
+            return;
+        }
+
+        setSubmitting(true);
+        setError(null);
+
+        try {
+            const saved = await save();
+            if (!saved) return;
+
+            const response = await fetch(`/api/game/${game.id}/submit-moderation`, {
+                method: "POST",
+            });
+            const data = await response.json();
+
+            if (!response.ok) {
+                setError(data.error ?? "Не удалось отправить игру на модерацию");
+                return;
+            }
+
+            setModerationStatus("pending");
+            setSavedAt(new Date());
+        } catch (e: any) {
+            setError(e?.message ?? "Ошибка отправки на модерацию");
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const [uploadingScreenshots, setUploadingScreenshots] = useState(false);
+
+    const uploadImage = async (file: File, target: "path_to_cover" | "banner_url" | "icon_url" | "screenshot"): Promise<boolean> => {
         const fd = new FormData();
         fd.append("file", file);
+        fd.append("game_id", String(game.id));
+        fd.append("target", target);
+
         const res = await fetch("/api/upload", { method: "POST", body: fd });
         const json = await res.json();
-        if (!res.ok) { setError(json.error ?? "Ошибка загрузки"); return; }
+
+        if (!res.ok) {
+            setError(json.error ?? "Ошибка загрузки");
+            return false;
+        }
+
         if (target === "screenshot") {
             setForm((f) => ({ ...f, screenshots: [...f.screenshots, json.url] }));
         } else {
             setForm((f) => ({ ...f, [target]: json.url }));
+        }
+
+        return true;
+    };
+
+    const uploadScreenshots = async (files: File[]) => {
+        if (!files.length) return;
+
+        const remaining = 10 - form.screenshots.length;
+
+        if (files.length > remaining) {
+            setError(`Можно добавить ещё ${remaining} скриншотов. Максимум — 10.`);
+            return;
+        }
+
+        setError(null);
+        setUploadingScreenshots(true);
+
+        try {
+            for (const file of files) {
+                const success = await uploadImage(file, "screenshot");
+                if (!success) break;
+            }
+        } catch (e: any) {
+            setError(e?.message ?? "Ошибка загрузки скриншотов");
+        } finally {
+            setUploadingScreenshots(false);
         }
     };
 
@@ -206,6 +312,41 @@ export default function GameEditor({
         status: form.status,
         hidden: form.hidden,
     };
+
+    async function deleteGame() {
+        if (deleting || saving) return;
+
+        const confirmed = window.confirm(
+            `Удалить игру «${form.name || game.name}»? Это действие нельзя отменить.`
+        );
+
+        if (!confirmed) return;
+
+        setDeleting(true);
+        setError(null);
+
+        try {
+            const response = await fetch(`/api/game/${game.id}`, {
+                method: "DELETE",
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                const dependencies = Array.isArray(data.dependencies)
+                    ? `\nСвязанные таблицы: ${data.dependencies.join(", ")}`
+                    : "";
+
+                throw new Error((data.error || "Не удалось удалить игру") + dependencies);
+            }
+
+            router.push(`/studio/${studio.tiker.toLowerCase()}`);
+            router.refresh();
+        } catch (e: any) {
+            setError(e?.message || "Ошибка удаления игры");
+            setDeleting(false);
+        }
+    }
 
     return (
         <div className="min-h-screen bg-[#0d0118] text-[#f0e6ff]">
@@ -252,7 +393,78 @@ export default function GameEditor({
                         </div>
 
                         {mode === "edit" && (
-                            <Button size="sm" onClick={save} disabled={saving} className="bg-[#c32178] hover:bg-[#a51a63] text-white">
+                            <Button
+                                size="sm"
+                                variant="destructive"
+                                onClick={deleteGame}
+                                disabled={deleting || saving}
+                            >
+                                {deleting ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : (
+                                    <Trash2 className="w-4 h-4" />
+                                )}
+                                {deleting ? "Удаление..." : "Удалить игру"}
+                            </Button>
+                        )}
+
+                        {mode === "edit" && (
+                            <div className="relative group flex items-center gap-1.5 text-sm">
+                                <span className="text-white/50">GQI</span>
+                                <span className={`font-semibold tabular-nums ${
+                                    quality.score >= 75 ? "text-emerald-400" : "text-white"
+                                }`}>
+                                    {quality.score}/100
+                                </span>
+                                <button
+                                    type="button"
+                                    aria-label="Подробнее о GQI"
+                                    className="w-4 h-4 rounded-full border border-white/30 text-white/55 hover:text-white hover:border-white/70 text-[10px] leading-none"
+                                >
+                                    ?
+                                </button>
+                                <div className="absolute right-0 top-full mt-2 z-50 hidden group-hover:block group-focus-within:block w-64 rounded-xl border border-white/10 bg-[#190b25] p-3 shadow-2xl">
+                                    <div className="text-xs font-semibold text-white mb-2">
+                                        Заполненность карточки
+                                    </div>
+                                    <div className="space-y-2">
+                                        {quality.breakdown.map((item) => (
+                                            <div key={item.label} className="flex items-center justify-between gap-3 text-xs">
+                                                <span className="flex items-center gap-2 min-w-0">
+                                                    <span className={item.points === item.max ? "text-emerald-400" : "text-white/35"}>
+                                                        {item.points === item.max ? "✓" : "○"}
+                                                    </span>
+                                                    <span className={item.points === item.max ? "text-white/80" : "text-white/50"}>
+                                                        {item.label}
+                                                    </span>
+                                                </span>
+                                                <span className="text-white/60 tabular-nums shrink-0">
+                                                    {item.points}/{item.max}
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                    <div className="border-t border-white/10 mt-3 pt-2 text-[11px] text-white/40">
+                                        Для отправки на модерацию нужно 75 GQI и выполнение обязательных требований.
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {mode === "edit" && (
+                            <Button
+                                size="sm"
+                                onClick={submitForModeration}
+                                disabled={!quality.canSubmit || submitting || saving || deleting || uploadingScreenshots || moderationStatus === "pending"}
+                                className="bg-emerald-700 hover:bg-emerald-600 text-white disabled:opacity-40"
+                            >
+                                {submitting ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : null}
+                                {moderationStatus === "pending" ? "На модерации" : submitting ? "Отправка..." : "Отправить на модерацию"}
+                            </Button>
+                        )}
+
+                        {mode === "edit" && (
+                            <Button size="sm" onClick={save} disabled={saving || deleting || submitting} className="bg-[#c32178] hover:bg-[#a51a63] text-white">
                                 {saving ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Save className="h-4 w-4 mr-1" />}
                                 Сохранить
                             </Button>
@@ -405,11 +617,18 @@ export default function GameEditor({
                                     {/* Скриншоты */}
                                     <section>
                                         <div className="flex items-center justify-between mb-3">
-                                            <h2 className="text-lg font-bold text-white">Скриншоты</h2>
+                                            <div>
+                                                <h2 className="text-lg font-bold text-white">Скриншоты</h2>
+                                                <p className="text-xs text-white/40 mt-1">
+                                                    {form.screenshots.length} / 10 · Минимум 3
+                                                </p>
+                                            </div>
                                             {mode === "edit" && (
                                                 <UploadButton
-                                                    onUpload={(f) => uploadImage(f, "screenshot")}
-                                                    label="Добавить скриншот"
+                                                    multiple
+                                                    disabled={form.screenshots.length >= 10 || uploadingScreenshots}
+                                                    onUploadMany={uploadScreenshots}
+                                                    label={uploadingScreenshots ? "Загрузка..." : "Добавить скриншоты"}
                                                 />
                                             )}
                                         </div>
@@ -877,12 +1096,18 @@ function IconUploadButton({ onUpload }: { onUpload: (file: File) => void }) {
 /** Маленькая кнопка загрузки (для уже загруженных картинок, скриншотов). */
 function UploadButton({
     onUpload,
+    onUploadMany,
     label,
     small,
+    multiple,
+    disabled,
 }: {
-    onUpload: (file: File) => void;
+    onUpload?: (file: File) => void;
+    onUploadMany?: (files: File[]) => void;
     label: string;
     small?: boolean;
+    multiple?: boolean;
+    disabled?: boolean;
 }) {
     const ref = useRef<HTMLInputElement>(null);
     return (
@@ -891,18 +1116,25 @@ function UploadButton({
                 ref={ref}
                 type="file"
                 accept="image/*"
+                multiple={multiple}
+                disabled={disabled}
                 className="hidden"
                 onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) onUpload(f);
+                    const files = Array.from(e.target.files ?? []);
+                    if (multiple && onUploadMany) {
+                        if (files.length) onUploadMany(files);
+                    } else if (files[0] && onUpload) {
+                        onUpload(files[0]);
+                    }
                     e.target.value = "";
                 }}
             />
             <button
                 type="button"
+                disabled={disabled}
                 onClick={() => ref.current?.click()}
                 className={cn(
-                    "inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-black/50 backdrop-blur px-2.5 py-1.5 text-xs font-medium text-white hover:bg-black/70 transition-colors",
+                    "inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-black/50 backdrop-blur px-2.5 py-1.5 text-xs font-medium text-white hover:bg-black/70 transition-colors disabled:opacity-40 disabled:cursor-not-allowed",
                     small && "px-2 py-1"
                 )}
             >

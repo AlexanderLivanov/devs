@@ -13,7 +13,13 @@ import {
 import { ChevronsUpDown, Plus, Check } from "lucide-react";
 import type { UserStudio } from "@/lib/studios";
 
-export function StudioSwitcher({ studios }: { studios: UserStudio[] }) {
+export function StudioSwitcher({
+    studios,
+    currentStudioId,
+}: {
+    studios: UserStudio[];
+    currentStudioId?: number;
+}) {
     const router = useRouter();
     const pathname = usePathname();
 
@@ -22,15 +28,16 @@ export function StudioSwitcher({ studios }: { studios: UserStudio[] }) {
         match?.[1] && match[1] !== "new" ? match[1].toLowerCase() : null;
 
     const current =
-        studios.find((s) => s.tiker.toLowerCase() === currentSlug) ?? studios[0];
+        studios.find((s) => s.tiker.toLowerCase() === currentSlug) ??
+        studios.find((s) => s.id === currentStudioId) ??
+        studios[0];
 
     function select(s: UserStudio) {
-        // запоминаем выбор на год — пригодится для редиректа с "/"
         document.cookie = `dustore_studio=${s.id}; path=/; max-age=31536000; samesite=lax`;
         router.push(`/studio/${s.tiker.toLowerCase()}`);
+        router.refresh();
     }
 
-    // Если студий нет — предлагаем создать
     if (!current) {
         return (
             <button
@@ -77,6 +84,7 @@ export function StudioSwitcher({ studios }: { studios: UserStudio[] }) {
                     {studios.map((s) => {
                         const active = s.id === current.id;
                         const t = s.display_name ?? s.name;
+
                         return (
                             <DropdownMenuItem
                                 key={s.id}
@@ -100,7 +108,9 @@ export function StudioSwitcher({ studios }: { studios: UserStudio[] }) {
                                         {s.role}
                                     </div>
                                 </div>
-                                {active && <Check className="h-4 w-4 text-emerald-600 shrink-0" />}
+                                {active && (
+                                    <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+                                )}
                             </DropdownMenuItem>
                         );
                     })}

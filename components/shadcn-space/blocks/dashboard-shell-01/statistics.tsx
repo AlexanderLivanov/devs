@@ -9,7 +9,7 @@ import {
 import { MousePointerClick, Rocket, Clock, FileText, HardDrive } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export type DiskSlice = { name: string; bytes: number; builds: number };
+export type DiskSlice = { name: string; bytes: number; count?: number; unit?: string };
 export type DiskDebug = { db?: string; error?: string | null; rowCount?: number; raw?: unknown };
 export type ActivityData = { card_clicks: number; page_views: number; launch_clicks: number; time_in_game_min: number };
 export type ActivityTrendPoint = { date: string; card_clicks: number; page_views: number; launch_clicks: number; time_in_game: number };
@@ -45,13 +45,13 @@ const StatisticsBlock = ({
     monthly = [],
     diskData = [],
     diskQuotaBytes = 10 * 1024 ** 3,
-    diskDebug,
 }: StatisticsBlockProps) => {
     const diskUsedBytes = diskData.reduce((s, d) => s + d.bytes, 0);
     const pieData = diskData.map((d, i) => ({
         name: d.name,
         value: d.bytes,
-        builds: d.builds,
+        count: d.count,
+        unit: d.unit,
         color: PLATFORM_COLORS[d.name] ?? FALLBACK_COLORS[i % FALLBACK_COLORS.length],
     }));
 
@@ -117,13 +117,12 @@ const StatisticsBlock = ({
                 <Card className="rounded-md h-full">
                     <CardHeader>
                         <CardTitle className="flex items-center gap-2"><HardDrive className="h-4 w-4" /> Дисковое пространство</CardTitle>
-                        <CardDescription>Размер билдов по платформам</CardDescription>
+                        <CardDescription>Билды, игровые материалы и Deplex</CardDescription>
                     </CardHeader>
                     <CardContent>
                         {!hasDisk ? (
-                            <div className="h-[240px] overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-[11px] leading-snug">
-                                <div className="text-muted-foreground mb-2">DB: {diskDebug?.db ?? "?"} · rows: {diskDebug?.rowCount ?? 0}{diskDebug?.error ? ` · ERROR: ${diskDebug.error}` : ""}</div>
-                                <pre className="whitespace-pre-wrap break-all">{JSON.stringify(diskDebug?.raw ?? diskData ?? [], null, 2)}</pre>
+                            <div className="h-[240px] flex items-center justify-center rounded-md border bg-muted/30 text-sm text-muted-foreground">
+                                Файлы в хранилище не найдены
                             </div>
                         ) : (
                             <>
@@ -133,7 +132,7 @@ const StatisticsBlock = ({
                                             <Pie data={pieData} dataKey="value" nameKey="name" innerRadius={62} outerRadius={92} paddingAngle={2}>
                                                 {pieData.map((d) => <Cell key={d.name} fill={d.color} />)}
                                             </Pie>
-                                            <Tooltip contentStyle={{ borderRadius: 8, fontSize: 12 }} formatter={(v: any, n: any, item: any) => [`${formatBytes(Number(v))} · ${item?.payload?.builds ?? 0} билд(ов)`, n]} />
+                                            <Tooltip contentStyle={{ borderRadius: 8, fontSize: 12 }} formatter={(v: any, n: any, item: any) => [`${formatBytes(Number(v))}${item?.payload?.count !== undefined ? ` · ${item.payload.count} ${item.payload.unit ?? "шт."}` : ""}`, n]} />
                                         </PieChart>
                                     </ResponsiveContainer>
                                     <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
@@ -148,7 +147,7 @@ const StatisticsBlock = ({
                                                 <span className="h-2.5 w-2.5 rounded-md" style={{ background: d.color }} />
                                                 <span className="text-muted-foreground">{d.name}</span>
                                             </div>
-                                            <span className="font-medium tabular-nums">{formatBytes(d.value)} · {d.builds} шт.</span>
+                                            <span className="font-medium tabular-nums">{formatBytes(d.value)}{d.count !== undefined ? ` · ${d.count} ${d.unit ?? "шт."}` : ""}</span>
                                         </div>
                                     ))}
                                 </div>

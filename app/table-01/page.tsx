@@ -1,9 +1,5 @@
-import Table from "@/components/shadcn-space/blocks/table-01/table"
+import TableComp from "@/components/shadcn-space/blocks/table-01/table";
 
-export default function Page() {
-    return (
-        <div>
-            <Table />
-        </div>
-    )
+export default function Table01Page() {
+    return <TableComp games={[]} studioTiker="" />;
 }
