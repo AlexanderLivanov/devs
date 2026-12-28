@@ -105,7 +105,7 @@ export async function getCurrentTelegramId(): Promise<number | null> {
 
         const n = Number(tg);
 
-        return Number.isSafeInteger(n) && n > 0 ? n : null;
+        return Number.isSafeInteger(n) ? n : null;
     } catch {
         return null;
     }

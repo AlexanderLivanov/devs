@@ -1,14 +1,23 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
-export async function GET(request: NextRequest) {
-    const response = NextResponse.redirect(new URL("/", request.url));
+export async function GET() {
+    const response = NextResponse.redirect(
+        new URL("/", "https://dev.dustore.ru")
+    );
 
-    response.cookies.set("dustore_auth", "", {
+    const options = {
         httpOnly: true,
         secure: true,
-        sameSite: "lax",
+        sameSite: "lax" as const,
         path: "/",
         maxAge: 0,
+    };
+
+    response.cookies.set("dustore_auth", "", options);
+
+    response.cookies.set("dustore_auth", "", {
+        ...options,
+        domain: ".dustore.ru",
     });
 
     return response;

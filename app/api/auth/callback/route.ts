@@ -197,14 +197,16 @@ export async function GET(request: NextRequest) {
         }
 
         const uid = Number(user.id);
-        const telegramId = Number(user.telegram_id);
+        const rawTelegramId = Number(user.telegram_id);
+        const telegramId =
+            Number.isSafeInteger(rawTelegramId) && rawTelegramId > 0
+                ? rawTelegramId
+                : null;
         const globalRole = Number(user.global_role ?? 0);
 
         if (
             !Number.isSafeInteger(uid) ||
             uid <= 0 ||
-            !Number.isSafeInteger(telegramId) ||
-            telegramId <= 0 ||
             !Number.isSafeInteger(globalRole)
         ) {
             return clearTemporaryCookies(

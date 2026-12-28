@@ -1,12 +1,18 @@
 module.exports = {
-  apps: [{
-    name: "dustore-devs",
-    script: "node_modules/next/dist/bin/next",
-    args: "start -p 3000",
-    cwd: "/var/www/html/dev.dustore.ru",
-    interpreter: "none",
-    env: { NODE_ENV: "production", PORT: 3000 },
-    kill_timeout: 5000,
-    max_restarts: 10
-  }]
+  apps: [
+    {
+      name: 'devs',
+      script: 'npm',
+      args: 'run start',
+      cwd: '/var/www/html/dev.dustore.ru', // Ваш путь к проекту
+      instances: 1, // Для начала достаточно 1, можно 'max' для кластера
+      exec_mode: 'fork', // 'fork' или 'cluster'
+      autorestart: true,
+      watch: false,
+      env: {
+        NODE_ENV: 'production',
+        PORT: 3000 // Укажите ваш порт
+      }
+    }
+  ]
 };
