@@ -15,13 +15,13 @@ export function SiteHeader() {
       <div className="flex items-center gap-2">
         <SidebarTrigger className="-ml-1 h-8 w-8 cursor-pointer" />
         <InputGroup className="h-9 rounded-md">
-          <InputGroupInput placeholder="Search" />
+          <InputGroupInput placeholder="Поиск" />
           <InputGroupAddon>
             <SearchIcon />
           </InputGroupAddon>
         </InputGroup>
       </div>
-      <div className="flex items-center gap-3">
+      {/* <div className="flex items-center gap-3">
         <NotificationDropdown
           defaultOpen={false}
           align="center"
@@ -46,7 +46,7 @@ export function SiteHeader() {
             </div>
           }
         />
-      </div>
+      </div> */}
     </div>
   );
 }

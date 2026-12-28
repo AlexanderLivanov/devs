@@ -1,3 +1,4 @@
+
 import { pool } from "@/lib/db"
 
 export type UserStudio = {
@@ -9,37 +10,60 @@ export type UserStudio = {
   role: string
 }
 
-/**
- * Все студии, где текущий telegram_id состоит в staff.
- * `role` — из staff (Администратор, Разработчик и т.д.).
- */
 export async function getUserStudios(
   telegramId: number
 ): Promise<UserStudio[]> {
   const [rows] = await pool.query(
-    `SELECT s.id,
-                s.tiker,
-                s.name,
-                s.display_name,
-                s.avatar_link,
-                st.role
-         FROM studios s
-         JOIN staff st ON st.org_id = s.id
-         WHERE st.telegram_id = ?
-         ORDER BY s.name`,
-    [telegramId]
+    `SELECT DISTINCT
+        s.id,
+        s.tiker,
+        s.name,
+        s.display_name,
+        s.avatar_link,
+        COALESCE(st.role, 'Владелец') AS role
+     FROM studios s
+     LEFT JOIN staff st
+       ON st.org_id = s.id
+       AND st.telegram_id = ?
+     WHERE s.owner_id = (
+       SELECT u.id
+       FROM users u
+       WHERE u.telegram_id = ?
+       LIMIT 1
+     )
+     OR st.id IS NOT NULL
+     ORDER BY s.name`,
+    [telegramId, telegramId]
   )
+
   return rows as UserStudio[]
 }
-
 
 export async function userHasStudioAccess(
   telegramId: number,
   studioId: number
 ): Promise<boolean> {
   const [rows] = await pool.query(
-    "SELECT 1 FROM staff WHERE telegram_id = ? AND org_id = ? LIMIT 1",
-    [telegramId, studioId]
+    `SELECT 1
+     FROM studios s
+     WHERE s.id = ?
+       AND (
+         s.owner_id = (
+           SELECT u.id
+           FROM users u
+           WHERE u.telegram_id = ?
+           LIMIT 1
+         )
+         OR EXISTS (
+           SELECT 1
+           FROM staff st
+           WHERE st.org_id = s.id
+             AND st.telegram_id = ?
+         )
+       )
+     LIMIT 1`,
+    [studioId, telegramId, telegramId]
   )
-  return Array.isArray(rows) && (rows as any[]).length > 0
+
+  return (rows as any[]).length > 0
 }
